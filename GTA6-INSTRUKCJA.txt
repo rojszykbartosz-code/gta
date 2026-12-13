@@ -1,6 +1,17 @@
 GTA 6 - plugin do Minecrafta (Paper / Purpur 1.21.4, Java 21)
 =============================================================
 
+NOWOSCI
+- PASEK ZYCIA zamiast serc (nad hotbarem): zielony (duzo HP), pomaranczowy (srednio), czerwony (malo).
+  Serca ukrywa RESOURCE PACK - bez niego zobaczysz i serca, i pasek.
+- ZGON: czerwony napis ZGON + blindness 8 s, nie mozesz chodzic, po 8 s pojawiasz sie na spawnie.
+  Ekwipunek zostaje. Totem niesmiertelnosci dziala normalnie.
+- /gta spawn ustaw  (admin) - ustawia spawn tam gdzie stoisz;  /gta spawn usun - wraca spawn swiata.
+- TWOJE MODELE: /gta car sport | classic | mustang | truck | f16 | heli  (tez w /gta garage).
+  Policja uzywa teraz Twojego helikoptera. Spojlery i naklejki nie dzialaja na tych modelach.
+- F-16 i helikopter LATAJA: F = gaz 0% / 50% / 100%, lecisz tam gdzie patrzysz, SHIFT = wysiadka
+  (dostajesz powolne opadanie). Stoja w miejscu przy gazie 0%.
+
 CO ROBI
 - ZMIANA POSTACI: klawisz F  (Lucia <-> Jason). Kazda postac ma WLASNY ekwipunek, zycie
   i pozycje (jak w GTA 6). Lucia = szybsza, Jason = silniejszy w walce.
@@ -36,14 +47,11 @@ INSTALACJA
    Wrzuc go na hosting z bezposrednim linkiem (np. GitHub Release) i wklej link w
    plugins/GTA6/config.yml -> resource-pack-url  (gracze dostana pakiet przy wejsciu).
    BEZ resource packa auta beda niewidoczne - tylko niewidzialny kon.
-   Modele generuje generate_pack.py (python3 generate_pack.py).
+   Modele: python3 generate_pack.py, potem python3 convert_models.py <folder z plikami .bbmodel>.
 
 WLASNE MODELE (np. z Blockbench / z netu)
-- Modele w packu to proste low-poly auta zrobione kodem (nie mam jak pobrac prawdziwych
-  modeli z internetu, a one zwykle maja tez swoje prawa autorskie).
-- Mozesz podmienic plik resourcepack/assets/gta6/models/item/<model>.json swoim modelem z Blockbench
-  (ta sama nazwa pliku, np. porsche.json). Zeby lakier dzialal, w modelu dla scian karoserii
-  ustaw "tintindex": 0. Front auta ma byc skierowany na polnoc (-Z).
+- Siatki (mesh) z Blockbencha sa zamieniane na drobne klocki (voxele), bo Minecraft nie obsluguje
+  mesh - wygladaja bardziej "klockowo" niz w Blockbenchu.
 
 UWAGI
 - LUSTERKA: prawdziwe odbicia w lusterkach sa NIEMOZLIWE w zwyklym Minecrafcie (potrzeba shadera/moda

@@ -1,0 +1,12 @@
+name: GTA6
+version: 1.0.0
+main: pl.gta6.Gta6Plugin
+api-version: '1.21'
+description: GTA 6 w Minecraft - samochody, NPC, pogoda, napady, Lucia i Jason
+commands:
+  gta:
+    description: Glowna komenda GTA 6
+    usage: /gta help
+permissions:
+  gta.admin:
+    default: op
