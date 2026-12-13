@@ -10,6 +10,8 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -44,8 +46,22 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         new CarType("mustang", "Ford Mustang", 0.38, Material.BLACK_CONCRETE),
         new CarType("bmw", "BMW M3", 0.38, Material.LIGHT_BLUE_CONCRETE),
         new CarType("supra", "Toyota Supra", 0.40, Material.WHITE_CONCRETE),
-        new CarType("cybertruck", "Tesla Cybertruck", 0.34, Material.GRAY_CONCRETE)
+        new CarType("cybertruck", "Tesla Cybertruck", 0.34, Material.GRAY_CONCRETE),
+        new CarType("sport", "Supercar", 0.50, Material.QUARTZ_BLOCK),
+        new CarType("classic", "Kombi Classic", 0.30, Material.SMOOTH_STONE),
+        new CarType("truck", "Ciezarowka", 0.24, Material.PISTON),
+        new CarType("f16", "Mysliwiec F-16", 1.4, Material.ELYTRA),
+        new CarType("heli", "Helikopter Kestrel", 0.7, Material.FEATHER)
     };
+    static boolean flies(String id) { return id.equals("f16") || id.equals("heli"); }
+    static boolean custom(String id) { return Set.of("sport", "classic", "mustang", "truck", "f16", "heli").contains(id); }
+    static float scaleOf(String model) {
+        return switch (model) {
+            case "sport" -> 1.36f; case "classic" -> 1.29f; case "mustang" -> 1.43f; case "truck" -> 2.04f;
+            case "f16" -> 3.4f; case "heli", "heli_rotor" -> 3.2f; default -> 1.6f;
+        };
+    }
+    static final float ROTOR_Z = 2.03f / 16f * 3.2f;   // os wirnika wzgledem srodka kadluba
     record Paint(String name, int rgb, Material icon) {}
     static final Paint[] COLORS = {
         new Paint("Czerwony", 0xD01010, Material.RED_DYE), new Paint("Niebieski", 0x1040D0, Material.BLUE_DYE),
@@ -95,6 +111,9 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
     private final Map<String, Long> bankCooldown = new HashMap<>();
     private final Set<UUID> robbing = new HashSet<>();
     private double timeAcc = 0;
+    private final Set<UUID> downed = new HashSet<>();               // gracze w stanie ZGON
+    private final Map<UUID, Integer> throttle = new HashMap<>();    // gaz w samolocie / heli
+    private float rotorAngle = 0;
     private int tickCount = 0;
     private static final String[] NAMES = {"Tony", "Maria", "Carlos", "Vice", "Dre", "Sofia", "Ray", "Nina", "Leo", "Tasha", "Marco", "Kenji"};
 
@@ -125,6 +144,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
                     if (car.horse == null || !car.horse.isValid()) { killCar(car); continue; }
                     Location l = car.horse.getLocation(); l.setPitch(0);
                     for (ItemDisplay d : car.displays) d.teleport(l);
+                    if (flies(car.type)) flyTick(car);
                     if (car.mode != 0 && car.mode != 3 && tickCount % 10 == 0) aiTick(car);
                 }
                 for (UUID id : new ArrayList<>(helis.keySet())) heliTick(id);
@@ -133,7 +153,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         // co sekunde: ruch uliczny + policja
         new BukkitRunnable() { public void run() { trafficTick(); policeTick(); } }.runTaskTimer(this, 40, 20);
         // HUD
-        new BukkitRunnable() { public void run() { hudTick(); } }.runTaskTimer(this, 10, 10);
+        new BukkitRunnable() { public void run() { hudTick(); } }.runTaskTimer(this, 10, 4);
         // cykl dnia
         new BukkitRunnable() { public void run() { dayTick(); } }.runTaskTimer(this, 2, 2);
         getLogger().info("GTA6 wlaczony!");
@@ -141,6 +161,8 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public void onDisable() {
+        for (UUID id : downed) { Player p = Bukkit.getPlayer(id); if (p != null) p.teleport(gtaSpawn()); }
+        downed.clear();
         for (Car car : new ArrayList<>(allCars)) killCar(car);
         for (UUID id : new ArrayList<>(helis.keySet())) removeHeli(id);
         for (UUID id : npcs) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
@@ -181,18 +203,21 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         for (Player p : Bukkit.getOnlinePlayers()) {
             UUID id = p.getUniqueId();
             List<String> parts = new ArrayList<>();
+            if (downed.contains(id)) { p.sendActionBar(c("&4&lZGON")); continue; }
+            if (p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE) parts.add(healthBar(p));
             int mins = (int) ((6 * 60 + p.getWorld().getTime() * 0.06) % 1440);
             parts.add(String.format("&e%02d:%02d", mins / 60, mins % 60));
             Car pc = cars.get(id);
             boolean inCar = pc != null && pc.horse != null && p.getVehicle() == pc.horse;
             Location now = p.getLocation(), last = lastLoc.get(id);
             if (inCar && last != null && last.getWorld() == now.getWorld()) {
-                double kmh = Math.hypot(now.getX() - last.getX(), now.getZ() - last.getZ()) * 2 * 3.6;
+                double kmh = Math.hypot(now.getX() - last.getX(), now.getZ() - last.getZ()) * 5 * 3.6;
                 parts.add("&a" + (int) kmh + " km/h");
             }
             lastLoc.put(id, now);
             int st = radio.getOrDefault(id, 0);
             if (!inCar && st > 0) { radio.put(id, 0); p.stopSound(SoundCategory.RECORDS); }
+            if (inCar && flies(pc.type)) parts.add("&fGaz: " + throttle.getOrDefault(id, 0) * 50 + "% &7(F)");
             if (inCar && st > 0) parts.add("&b♫ " + STATIONS[st]);
             int w = wanted.getOrDefault(id, 0);
             if (w > 0) parts.add("&c" + "★".repeat(w) + "&7" + "★".repeat(5 - w));
@@ -296,7 +321,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
     private void spawnHeli(Player p) {
         Heli h = new Heli();
         h.pos = p.getLocation().add(30, 18, 0);
-        h.body = mkDisplay(h.pos, "heli", 0x20242B);
+        h.body = mkDisplay(h.pos, "heli", 0xFFFFFF);
         h.rotor = mkDisplay(h.pos, "heli_rotor", 0xFFFFFF);
         h.rotor.setInterpolationDuration(2);
         helis.put(p.getUniqueId(), h);
@@ -313,7 +338,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         Heli h = helis.get(id);
         Player p = Bukkit.getPlayer(id);
         if (h == null) return;
-        if (p == null || !p.isOnline() || p.isDead() || p.getWorld() != h.pos.getWorld() || wanted.getOrDefault(id, 0) < 4) { removeHeli(id); return; }
+        if (p == null || !p.isOnline() || p.isDead() || downed.contains(id) || p.getWorld() != h.pos.getWorld() || wanted.getOrDefault(id, 0) < 4) { removeHeli(id); return; }
         h.ang += 0.02;
         Location target = p.getLocation().add(Math.cos(h.ang) * 12, 16, Math.sin(h.ang) * 12);
         Vector dir = target.toVector().subtract(h.pos.toVector());
@@ -327,7 +352,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         if (h.tick % 2 == 0) {
             h.rot += (float) Math.toRadians(70);
             h.rotor.setInterpolationDelay(0);
-            h.rotor.setTransformation(new Transformation(new Vector3f(0, 0.8f, 0), new AxisAngle4f(h.rot, 0, 1, 0), new Vector3f(1.6f), new AxisAngle4f()));
+            spin(h.rotor, h.rot);
         }
         if (h.tick % 8 == 0) h.pos.getWorld().playSound(h.pos, Sound.ENTITY_BEE_LOOP_AGGRESSIVE, 2f, 0.5f);
         if (h.tick % 4 == 0) {   // reflektor
@@ -379,7 +404,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         double max = p.getAttribute(Attribute.MAX_HEALTH) != null ? p.getAttribute(Attribute.MAX_HEALTH).getValue() : 20;
         if (!getConfig().contains(path + ".loc")) {
             p.getInventory().clear();
-            p.teleport(p.getWorld().getSpawnLocation());
+            p.teleport(gtaSpawn());
             p.setHealth(max); p.setFoodLevel(20);
             return;
         }
@@ -414,7 +439,9 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
     public void onF(PlayerSwapHandItemsEvent e) {
         e.setCancelled(true);
         Player p = e.getPlayer();
+        if (downed.contains(p.getUniqueId())) return;
         Car pc = cars.get(p.getUniqueId());
+        if (pc != null && p.getVehicle() == pc.horse && flies(pc.type)) { throttle.merge(p.getUniqueId(), 1, (a, b) -> (a + b) % 3); return; }
         if (pc != null && p.getVehicle() == pc.horse) { nextStation(p); return; }
         switchTo(p, curChar(p).equals("lucia") ? "jason" : "lucia");
     }
@@ -444,7 +471,9 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         return loc.getWorld().spawn(loc, ItemDisplay.class, e -> {
             e.setItemStack(it);
             e.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
-            e.setTransformation(new Transformation(new Vector3f(0, 0.8f, 0), new AxisAngle4f(), new Vector3f(1.6f), new AxisAngle4f()));
+            float sc = scaleOf(model);
+            float z = model.equals("heli_rotor") ? ROTOR_Z : 0;
+            e.setTransformation(new Transformation(new Vector3f(0, sc / 2, z), new AxisAngle4f(), new Vector3f(sc), new AxisAngle4f()));
             e.setTeleportDuration(2);
             e.setPersistent(false);
         });
@@ -464,10 +493,12 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
             var j = e.getAttribute(Attribute.JUMP_STRENGTH); if (j != null) j.setBaseValue(0.4);
             var f = e.getAttribute(Attribute.FOLLOW_RANGE); if (f != null) f.setBaseValue(48);
         });
-        if (owner == null) Bukkit.getMobGoals().removeAllGoals(h);
+        if (owner == null || flies(type)) Bukkit.getMobGoals().removeAllGoals(h);
+        if (flies(type)) { h.setGravity(false); h.getInventory().setSaddle(null); }   // bez siodla steruje serwer
         car.horse = h;
         car.lastPos = loc.clone();
         car.displays.add(mkDisplay(loc, type, rgb));
+        if (type.equals("heli")) { ItemDisplay rotor = mkDisplay(loc, "heli_rotor", 0xFFFFFF); rotor.setInterpolationDuration(2); car.displays.add(rotor); }
         allCars.add(car);
         return car;
     }
@@ -490,8 +521,8 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         String base = "garage." + p.getUniqueId();
         CarType ct = findType(getConfig().getString(base + ".type", "porsche"));
         int col = Math.max(0, Math.min(COLORS.length - 1, getConfig().getInt(base + ".color", 0)));
-        int sp = getConfig().getInt(base + ".spoiler", 0);
-        int st = getConfig().getInt(base + ".stripe", -1);
+        int sp = custom(ct.id()) ? 0 : getConfig().getInt(base + ".spoiler", 0);
+        int st = custom(ct.id()) ? -1 : getConfig().getInt(base + ".stripe", -1);
         Car car = spawnCarEntity(loc, ct.id(), COLORS[col].rgb(), 0, ct.speed(), p);
         if (st >= 0 && st < STRIPES.length) car.displays.add(mkDisplay(loc, ct.id() + "_stripe", STRIPES[st].rgb()));
         if (sp == 1) car.displays.add(mkDisplay(loc, ct.id() + "_spoiler_s", COLORS[col].rgb()));
@@ -560,7 +591,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
                 if (c.mode == 1 && c.horse.getWorld() == p.getWorld() && c.horse.getLocation().distanceSquared(p.getLocation()) < 100 * 100) have++;
             if (have < want) {
                 Location l = randomRing(p.getLocation(), 40, 70);
-                if (l != null) spawnCarEntity(l, TYPES[rnd.nextInt(TYPES.length)].id(), COLORS[rnd.nextInt(COLORS.length)].rgb(), 1, 0.22, null);
+                if (l != null) spawnCarEntity(l, randomGround(), COLORS[rnd.nextInt(COLORS.length)].rgb(), 1, 0.22, null);
             }
             // zaparkowane auta
             int parkedWant = getConfig().getInt("traffic.parked-per-player", 3), parked = 0;
@@ -570,7 +601,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
                 Location l = randomRing(p.getLocation(), 25, 60);
                 if (l != null) {
                     l.setYaw(rnd.nextInt(4) * 90f);
-                    spawnCarEntity(l, TYPES[rnd.nextInt(TYPES.length)].id(), COLORS[rnd.nextInt(COLORS.length)].rgb(), 3, 0.2, null);
+                    spawnCarEntity(l, randomGround(), COLORS[rnd.nextInt(COLORS.length)].rgb(), 3, 0.2, null);
                 }
             }
         }
@@ -616,7 +647,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         new BukkitRunnable() {
             int t = 0;
             public void run() {
-                if (!p.isOnline() || p.isDead() || !car.horse.isValid() || car.mode != 3 || p.getWorld() != car.horse.getWorld()
+                if (!p.isOnline() || p.isDead() || downed.contains(id) || !car.horse.isValid() || car.mode != 3 || p.getWorld() != car.horse.getWorld()
                         || p.getLocation().distanceSquared(car.horse.getLocation()) > 25) {
                     picking.remove(id);
                     if (p.isOnline()) msg(p, "&cPrzerwano.");
@@ -743,6 +774,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
     public void onInteract(PlayerInteractEntityEvent e) {
         Player p = e.getPlayer();
         Entity t = e.getRightClicked();
+        if (downed.contains(p.getUniqueId())) { e.setCancelled(true); return; }
         for (Car car : allCars) {
             if (!t.equals(car.horse)) continue;
             if (car.mode == 1) { e.setCancelled(true); stealCar(p, car, true); return; }        // wyrzuc kierowce
@@ -792,7 +824,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
         new BukkitRunnable() {
             int left = total;
             public void run() {
-                if (!p.isOnline() || p.isDead() || p.getLocation().getWorld() != center.getWorld()
+                if (!p.isOnline() || p.isDead() || downed.contains(p.getUniqueId()) || p.getLocation().getWorld() != center.getWorld()
                         || p.getLocation().distance(center) > radius) {
                     robbing.remove(p.getUniqueId()); robLeft.remove(p.getUniqueId());
                     if (p.isOnline()) msg(p, "&cNapad nieudany!");
@@ -821,13 +853,104 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
     }
     @EventHandler public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer(); robbing.remove(p.getUniqueId()); robLeft.remove(p.getUniqueId());
+        if (downed.remove(p.getUniqueId())) p.teleport(gtaSpawn());
+        throttle.remove(p.getUniqueId());
         clearPolice(p); removeCar(p.getUniqueId()); radio.remove(p.getUniqueId());
+    }
+
+    // ---------- pasek zycia ----------
+    private String healthBar(Player p) {
+        var attr = p.getAttribute(Attribute.MAX_HEALTH);
+        double max = attr != null ? attr.getValue() : 20, hp = p.getHealth(), ratio = Math.min(1, hp / max);
+        String color = ratio > 0.6 ? "&a" : ratio > 0.3 ? "&6" : "&c";   // zielony / pomaranczowy / czerwony
+        int full = (int) Math.ceil(ratio * 20);
+        return color + "\u2764 " + "|".repeat(full) + "&8" + "|".repeat(20 - full) + " " + color + (int) Math.ceil(hp) + "/" + (int) max;
+    }
+
+    // ---------- ZGON ----------
+    private Location gtaSpawn() {
+        Location l = getConfig().getLocation("spawn");
+        return l != null && l.getWorld() != null ? l : Bukkit.getWorlds().get(0).getSpawnLocation();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onLethal(EntityDamageEvent e) {
+        if (!(e.getEntity() instanceof Player p)) return;
+        if (downed.contains(p.getUniqueId())) { e.setCancelled(true); return; }
+        if (e.getFinalDamage() < p.getHealth()) return;
+        if (p.getInventory().getItemInMainHand().getType() == Material.TOTEM_OF_UNDYING
+                || p.getInventory().getItemInOffHand().getType() == Material.TOTEM_OF_UNDYING) return;
+        e.setCancelled(true);   // bez ekranu smierci, ekwipunek zostaje
+        zgon(p, e.getCause() == EntityDamageEvent.DamageCause.VOID);
+    }
+
+    private void zgon(Player p, boolean inVoid) {
+        UUID id = p.getUniqueId();
+        downed.add(id);
+        p.leaveVehicle();
+        for (PotionEffect ef : p.getActivePotionEffects()) p.removePotionEffect(ef.getType());
+        var attr = p.getAttribute(Attribute.MAX_HEALTH);
+        p.setHealth(attr != null ? attr.getValue() : 20);
+        p.setFoodLevel(20); p.setFireTicks(0); p.setFallDistance(0); p.setVelocity(new Vector());
+        robbing.remove(id); robLeft.remove(id); clearPolice(p); wanted.remove(id);
+        if (inVoid) p.teleport(gtaSpawn());
+        p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 160, 0, false, false, false));
+        p.sendTitle("\u00a74\u00a7lZGON", "", 0, 150, 10);
+        p.playSound(p.getLocation(), Sound.ENTITY_WITHER_DEATH, 0.5f, 0.7f);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!downed.remove(id) || !p.isOnline()) return;
+            p.teleport(gtaSpawn());
+            p.setFallDistance(0);
+            p.removePotionEffect(PotionEffectType.BLINDNESS);
+        }, 160L);   // 8 sekund
+    }
+
+    @EventHandler
+    public void onDownedMove(PlayerMoveEvent e) {
+        if (!downed.contains(e.getPlayer().getUniqueId()) || !e.hasChangedPosition()) return;
+        Location l = e.getFrom().clone();
+        l.setYaw(e.getTo().getYaw()); l.setPitch(e.getTo().getPitch());
+        e.setTo(l);
+    }
+
+    // ---------- samolot i helikopter ----------
+    private String randomGround() {
+        CarType t;
+        do { t = TYPES[rnd.nextInt(TYPES.length)]; } while (flies(t.id()));
+        return t.id();
+    }
+
+    private void spin(ItemDisplay rotor, float angle) {
+        float sc = scaleOf("heli_rotor");
+        rotor.setInterpolationDelay(0);
+        rotor.setTransformation(new Transformation(new Vector3f(0, sc / 2, ROTOR_Z), new AxisAngle4f(angle, 0, 1, 0), new Vector3f(sc), new AxisAngle4f()));
+    }
+
+    private void flyTick(Car car) {
+        Horse h = car.horse;
+        Player driver = h.getPassengers().isEmpty() || !(h.getPassengers().get(0) instanceof Player pl) ? null : pl;
+        int gas = driver == null ? 0 : throttle.getOrDefault(driver.getUniqueId(), 0);
+        if (driver == null) {
+            if (car.owner != null) throttle.remove(car.owner);
+            h.setVelocity(new Vector(0, h.isOnGround() ? 0 : -0.25, 0));
+        } else {
+            Location eye = driver.getEyeLocation();
+            h.setRotation(eye.getYaw(), 0);
+            h.setVelocity(eye.getDirection().multiply(findType(car.type).speed() * gas / 2.0));
+            driver.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 200, 0, false, false, false));
+        }
+        h.setFallDistance(0);
+        if (car.type.equals("heli") && car.displays.size() > 1 && tickCount % 2 == 0 && (driver != null || !h.isOnGround())) {
+            rotorAngle += (float) Math.toRadians(70);
+            spin(car.displays.get(1), rotorAngle);
+        }
     }
 
     // ---------- komendy ----------
     @Override
     public boolean onCommand(CommandSender s, Command cmd, String label, String[] a) {
         if (!(s instanceof Player p)) { s.sendMessage("Tylko dla graczy."); return true; }
+        if (downed.contains(p.getUniqueId())) return true;
         if (a.length == 0 || a[0].equalsIgnoreCase("help")) {
             msg(p, "&eKomendy:");
             p.sendMessage(c("&7Klawisz F &f- pieszo: zmiana Lucia <-> Jason, w aucie: radio"));
@@ -838,6 +961,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
             p.sendMessage(c("&7/gta weather <clear|rain|storm|random>  &7/gta time <godzina 0-23>"));
             p.sendMessage(c("&7/gta bank set|del|list <nazwa> &f(admin)  &7/gta rob  /gta money"));
             p.sendMessage(c("&7/gta wanted [0-5 - admin ustawia]"));
+            p.sendMessage(c("&7/gta spawn ustaw|usun &f(admin) - gdzie wracasz po ZGONIE"));
             return true;
         }
         switch (a[0].toLowerCase()) {
@@ -865,7 +989,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
                 try { if (a.length > 1) n = Math.min(15, Integer.parseInt(a[1])); } catch (NumberFormatException ignored) {}
                 for (int i = 0; i < n; i++) {
                     Location l = randomRing(p.getLocation(), 15, 35);
-                    if (l != null) spawnCarEntity(l, TYPES[rnd.nextInt(TYPES.length)].id(), COLORS[rnd.nextInt(COLORS.length)].rgb(), 1, 0.22, null);
+                    if (l != null) spawnCarEntity(l, randomGround(), COLORS[rnd.nextInt(COLORS.length)].rgb(), 1, 0.22, null);
                 }
                 msg(p, "Dodano auta NPC. Podejdz i kliknij PPM zeby ukrasc!");
             }
@@ -902,6 +1026,12 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
                 } else msg(p, "Uzyj: /gta bank set|del|list <nazwa>");
             }
             case "rob" -> startRobbery(p);
+            case "spawn" -> {
+                if (!p.hasPermission("gta.admin")) { msg(p, "&cBrak uprawnien."); return true; }
+                if (a.length > 1 && a[1].equalsIgnoreCase("ustaw")) { getConfig().set("spawn", p.getLocation()); saveConfig(); msg(p, "&aSpawn ustawiony tutaj."); }
+                else if (a.length > 1 && a[1].equalsIgnoreCase("usun")) { getConfig().set("spawn", null); saveConfig(); msg(p, "&eSpawn usuniety (wracasz na spawn swiata)."); }
+                else msg(p, "Uzyj: /gta spawn ustaw|usun");
+            }
             case "money" -> msg(p, "Masz &e$" + money(p));
             case "wanted" -> {
                 if (a.length > 1 && p.hasPermission("gta.admin")) {
@@ -915,7 +1045,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public List<String> onTabComplete(CommandSender s, Command cmd, String l, String[] a) {
-        if (a.length == 1) return List.of("help", "garage", "char", "car", "traffic", "npc", "weather", "time", "bank", "rob", "money", "wanted");
+        if (a.length == 1) return List.of("help", "garage", "char", "car", "traffic", "npc", "weather", "time", "bank", "rob", "money", "wanted", "spawn");
         if (a.length == 2) switch (a[0].toLowerCase()) {
             case "char": return List.of("lucia", "jason");
             case "car": { List<String> r = new ArrayList<>(Arrays.stream(TYPES).map(CarType::id).toList()); r.add("remove"); return r; }
@@ -923,6 +1053,7 @@ public class Gta6Plugin extends JavaPlugin implements Listener, TabExecutor {
             case "npc": return List.of("5", "10", "clear");
             case "weather": return List.of("clear", "rain", "storm", "random");
             case "bank": return List.of("set", "del", "list");
+            case "spawn": return List.of("ustaw", "usun");
             case "wanted": return List.of("0", "1", "2", "3", "4", "5");
         }
         return List.of();
