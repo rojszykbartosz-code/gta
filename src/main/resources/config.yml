@@ -1,0 +1,20 @@
+# Automatyczna zmiana pogody
+auto-weather: true
+auto-weather-minutes: 5
+# Napad na bank
+rob-seconds: 45
+rob-radius: 10
+rob-cooldown-minutes: 10
+rob-reward-min: 5000
+rob-reward-max: 15000
+# Link do resource packa (GTA6-ResourcePack.zip wrzucony np. na GitHub Release). Puste = wylaczone
+resource-pack-url: ""
+# Cykl dnia i nocy: ile minut trwa doba (domyslnie Minecraft = 20)
+day-length-minutes: 30
+# Ruch uliczny (NPC jezdza autami)
+traffic:
+  enabled: true
+  per-player: 4
+  parked-per-player: 3
+# Smiglowce policji od 4 gwiazdek
+helicopters: true

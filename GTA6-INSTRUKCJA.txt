@@ -1,0 +1,54 @@
+GTA 6 - plugin do Minecrafta (Paper / Purpur 1.21.4, Java 21)
+=============================================================
+
+CO ROBI
+- ZMIANA POSTACI: klawisz F  (Lucia <-> Jason). Kazda postac ma WLASNY ekwipunek, zycie
+  i pozycje (jak w GTA 6). Lucia = szybsza, Jason = silniejszy w walce.
+  Pierwsza zmiana: druga postac startuje na spawnie swiata. Dziala tez /gta char lucia|jason.
+- AUTA (10 modeli): Porsche 911, Mercedes G-Class, Lamborghini Urus, Ferrari 488,
+  Bugatti Chiron, McLaren 720S, Ford Mustang, BMW M3, Toyota Supra, Tesla Cybertruck
+  /gta car <model>  - przywolanie i wsiadanie (SHIFT = wysiadka), /gta car remove
+- GARAZ: /gta garage - wybor modelu, LAKIER (12 kolorow), SPOJLER (maly / wing / wing carbon),
+  NAKLEJKI (pasy w 5 kolorach). Zmiany widac na zywo, zapisuja sie na stale dla gracza.
+- RUCH ULICZNY: NPC jezdza autami po swiecie (mniej aut noca). /gta traffic 5 - dodaj auta
+- WSIADANIE / KRADZIEZ (prawy klik na auto):
+  * auto z kierowca NPC (jedzie)  -> kierowca zostaje wyrzucony, wsiadasz (+2 gwiazdki)
+  * auto zaparkowane na ulicy     -> 2 s forsowania zamka (zostan przy aucie), potem wsiadasz,
+    wyje ALARM przez ok. 12 s i dostajesz +1 gwiazdke
+  * swoje auto - wsiadasz normalnie. Wysiadka: SHIFT.
+  (Klawisz E w Minecrafcie otwiera ekwipunek po stronie klienta - serwer go nie widzi.)
+- WANTED (5 gwiazdek): 1* policjanci piesi, 2* radiowoz taranuje cie, 3* dwa radiowozy,
+  4* SMIGLOWIEC (reflektor + strzaly), 5* trzy radiowozy + smiglowiec.
+  Zeby zgubic poscig: uciekaj >35 blokow od policji na 20 sekund (-1 gwiazdka).
+- CYKL DNIA: plynny, config day-length-minutes (domyslnie 30 min), zmierzch/swit z napisem,
+  zegar w HUD. /gta time <godzina> (admin)
+- HUD (action bar): zegar | predkosc | stacja radiowa | gwiazdki | postep napadu
+- RADIO w aucie: klawisz F przelacza stacje (5 stacji na plytach muzycznych MC)
+- NPC: /gta npc 10, /gta npc clear. SHIFT+PPM = okradasz NPC, atak = gwiazdki
+- POGODA: /gta weather clear|rain|storm|random + automatycznie co 5 min (config.yml)
+- NAPAD NA BANK: admin /gta bank set <nazwa>, gracz przy banku /gta rob, 45 s w poblizu
+- POSZUKIWANY (5 gwiazdek), od 3 gwiazdek policja. /gta money, /gta wanted
+
+INSTALACJA
+1) PLUGIN (.jar): wrzuc folder GTA6Plugin na GitHub -> Actions -> Build -> pobierz GTA6-1.0.0.jar
+   (albo lokalnie: mvn package). Wrzuc do plugins/ i zrestartuj serwer.
+2) RESOURCE PACK (modele aut): plik GTA6-ResourcePack.zip (jest w paczce).
+   Wrzuc go na hosting z bezposrednim linkiem (np. GitHub Release) i wklej link w
+   plugins/GTA6/config.yml -> resource-pack-url  (gracze dostana pakiet przy wejsciu).
+   BEZ resource packa auta beda niewidoczne - tylko niewidzialny kon.
+   Modele generuje generate_pack.py (python3 generate_pack.py).
+
+WLASNE MODELE (np. z Blockbench / z netu)
+- Modele w packu to proste low-poly auta zrobione kodem (nie mam jak pobrac prawdziwych
+  modeli z internetu, a one zwykle maja tez swoje prawa autorskie).
+- Mozesz podmienic plik resourcepack/assets/gta6/models/item/<model>.json swoim modelem z Blockbench
+  (ta sama nazwa pliku, np. porsche.json). Zeby lakier dzialal, w modelu dla scian karoserii
+  ustaw "tintindex": 0. Front auta ma byc skierowany na polnoc (-Z).
+
+UWAGI
+- LUSTERKA: prawdziwe odbicia w lusterkach sa NIEMOZLIWE w zwyklym Minecrafcie (potrzeba shadera/moda
+  klienta). Auta maja modele lusterek bocznych. Ladne niebo/swiatlo: uzyj shadera (Iris + Complementary/BSL).
+- Klawisz F1 jest po stronie klienta (ukrywa HUD) - plugin serwerowy go nie widzi.
+  Uzylem klawisza F (wymiana rak w rece), ktory serwer widzi. F1 wymagalby moda na klienta.
+- Skinow Lucii i Jasona plugin nie zmienia - uzyj SkinsRestorer.
+- Plugin nie byl testowany na zywym serwerze - jak cos nie dziala, wklej mi blad z konsoli.
